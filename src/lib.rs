@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-distribution-testing-infrastructure — test suite discovery.
 //!
 //! Scans a tree for test files across ecosystems (Rust #[test],
