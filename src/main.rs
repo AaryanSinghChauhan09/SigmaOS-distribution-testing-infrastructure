@@ -19,9 +19,18 @@ fn main() -> ExitCode {
     match cmd {
         "scan" => {
             for f in &files {
-                println!("{:<12} {:<5} {}", f.runner.label(), f.test_count, f.path.display());
+                println!(
+                    "{:<12} {:<5} {}",
+                    f.runner.label(),
+                    f.test_count,
+                    f.path.display()
+                );
             }
-            println!("# {} test file(s), {} case(s)", files.len(), files.iter().map(|f| f.test_count).sum::<usize>());
+            println!(
+                "# {} test file(s), {} case(s)",
+                files.len(),
+                files.iter().map(|f| f.test_count).sum::<usize>()
+            );
             ExitCode::SUCCESS
         }
         "summary" => {
@@ -37,7 +46,9 @@ fn main() -> ExitCode {
                 println!("no CI config found");
                 ExitCode::FAILURE
             } else {
-                for c in cis { println!("{c}"); }
+                for c in cis {
+                    println!("{c}");
+                }
                 ExitCode::SUCCESS
             }
         }

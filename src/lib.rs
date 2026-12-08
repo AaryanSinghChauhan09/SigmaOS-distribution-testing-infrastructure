@@ -112,6 +112,8 @@ pub fn scan(root: &Path, max_depth: usize) -> Vec<TestFile> {
                     || n.ends_with(".bats")
                     || (n.starts_with("test_") && n.ends_with(".py"))
                     || n.ends_with("_test.py")
+                    || (n.ends_with(".rs")
+                        && (n == "lib.rs" || n == "main.rs" || n.contains("test")))
                     || (n.ends_with(".sh")
                         && (n.contains("test") || dir.ends_with("test") || dir.ends_with("tests")));
                 if !is_candidate {
@@ -119,13 +121,21 @@ pub fn scan(root: &Path, max_depth: usize) -> Vec<TestFile> {
                 }
                 if let Ok(text) = std::fs::read_to_string(&p) {
                     let runner = detect_runner(&p, &text);
+                    let count = count_tests(&text, runner);
+                    // skip Rust files with no #[test] markers unless in a test dir
+                    if runner == Runner::Cargo
+                        && count == 0
+                        && !p.to_string_lossy().contains("/test")
+                    {
+                        continue;
+                    }
                     if runner == Runner::Unknown {
                         continue;
                     }
                     out.push(TestFile {
                         path: p.clone(),
                         runner,
-                        test_count: count_tests(&text, runner),
+                        test_count: count,
                         has_ci_config: false,
                     });
                 }
