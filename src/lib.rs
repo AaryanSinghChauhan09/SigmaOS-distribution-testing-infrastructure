@@ -55,6 +55,11 @@ pub fn detect_runner(path: &Path, text: &str) -> Runner {
     if s.contains("/test") || s.ends_with("_test.rs") || s.ends_with("tests.rs") {
         return Runner::Cargo;
     }
+    // unit tests live inline in lib.rs/main.rs/mod.rs
+    let fname = s.rsplit('/').next().unwrap_or("");
+    if matches!(fname, "lib.rs" | "main.rs" | "mod.rs") && text.contains("#[test]") {
+        return Runner::Cargo;
+    }
     Runner::Unknown
 }
 
