@@ -1,256 +1,235 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-distribution-testing-infrastructure: distribution testing infrastructure component model.
+//! SigmaOS-distribution-testing-infrastructure — test suite discovery.
 //!
-//! Real implementation: infrastructures, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Scans a tree for test files across ecosystems (Rust #[test],
+//! pytest, shell bats/shunit, go _test.go), counts test cases,
+//! and maps each file to its runner.
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Infrastructure {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub detail: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Runner {
+    Cargo,
+    Pytest,
+    GoTest,
+    Shunit,
+    Bats,
+    Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
-}
-
-#[derive(Debug)]
-pub enum DistributionTestingInfrastructureError {
-    EmptyInfrastructureName,
-    DuplicateInfrastructure(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
-}
-
-impl fmt::Display for DistributionTestingInfrastructureError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Runner {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::EmptyInfrastructureName => write!(f, "infrastructure name must not be empty"),
-            Self::DuplicateInfrastructure(id) => write!(f, "duplicate infrastructure {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
+            Self::Cargo => "cargo test",
+            Self::Pytest => "pytest",
+            Self::GoTest => "go test",
+            Self::Shunit => "shunit2",
+            Self::Bats => "bats",
+            Self::Unknown => "?",
         }
     }
 }
 
-impl std::error::Error for DistributionTestingInfrastructureError {}
-
-pub struct DistributionTestingInfrastructure {
-    pub name: String,
-    infrastructures: BTreeMap<String, Infrastructure>,
-    events: BTreeMap<String, Event>,
+#[derive(Debug, Clone)]
+pub struct TestFile {
+    pub path: PathBuf,
+    pub runner: Runner,
+    pub test_count: usize,
+    pub has_ci_config: bool,
 }
 
-impl DistributionTestingInfrastructure {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            infrastructures: BTreeMap::new(),
-            events: BTreeMap::new(),
+/// Detect runner by path + content.
+pub fn detect_runner(path: &Path, text: &str) -> Runner {
+    let s = path.to_string_lossy();
+    if s.ends_with("_test.go") {
+        return Runner::GoTest;
+    }
+    if s.contains("/tests/bats/") || s.ends_with(".bats") {
+        return Runner::Bats;
+    }
+    if s.ends_with(".py") && (s.contains("test") || text.contains("def test_")) {
+        return Runner::Pytest;
+    }
+    if s.ends_with(".sh") && (text.contains("shunit2") || text.contains("assert_")) {
+        return Runner::Shunit;
+    }
+    if s.contains("/test") || s.ends_with("_test.rs") || s.ends_with("tests.rs") {
+        return Runner::Cargo;
+    }
+    Runner::Unknown
+}
+
+/// Count test cases heuristically.
+pub fn count_tests(text: &str, runner: Runner) -> usize {
+    match runner {
+        Runner::Cargo => text.matches("#[test]").count() + text.matches("#[tokio::test]").count(),
+        Runner::Pytest => text.matches("def test_").count(),
+        Runner::GoTest => text.matches("func Test").count(),
+        Runner::Shunit | Runner::Bats => text
+            .lines()
+            .filter(|l| {
+                let t = l.trim();
+                t.starts_with("@test") || t.starts_with("test_") || t.starts_with("function test")
+            })
+            .count(),
+        Runner::Unknown => 0,
+    }
+}
+
+/// Skip dirs that aren't source trees.
+const SKIP_DIRS: &[&str] = &[
+    "target",
+    ".git",
+    "node_modules",
+    "vendor",
+    "__pycache__",
+    ".venv",
+    "dist",
+    "build",
+];
+
+/// Scan a directory for test files (bounded depth).
+pub fn scan(root: &Path, max_depth: usize) -> Vec<TestFile> {
+    let mut out = Vec::new();
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > max_depth {
+            continue;
         }
-    }
-
-    pub fn add_infrastructure(
-        &mut self,
-        item: Infrastructure,
-    ) -> Result<(), DistributionTestingInfrastructureError> {
-        if item.name.trim().is_empty() {
-            return Err(DistributionTestingInfrastructureError::EmptyInfrastructureName);
-        }
-        let id = item.id.clone();
-        if self.infrastructures.contains_key(&id) {
-            return Err(
-                DistributionTestingInfrastructureError::DuplicateInfrastructure(id.clone()),
-            );
-        }
-        self.infrastructures.insert(id, item);
-        Ok(())
-    }
-
-    pub fn infrastructure_count(&self) -> usize {
-        self.infrastructures.len()
-    }
-
-    pub fn get_infrastructure(&self, id: &str) -> Option<&Infrastructure> {
-        self.infrastructures.get(id)
-    }
-
-    pub fn add_event(
-        &mut self,
-        event: Event,
-    ) -> Result<(), DistributionTestingInfrastructureError> {
-        if event.subject.trim().is_empty() {
-            return Err(DistributionTestingInfrastructureError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn infrastructures(&self) -> impl Iterator<Item = &Infrastructure> {
-        self.infrastructures.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.infrastructures.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(
-        path: &std::path::Path,
-    ) -> Result<Self, DistributionTestingInfrastructureError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(DistributionTestingInfrastructureError::Io(e)),
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
         };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || DistributionTestingInfrastructureError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_infrastructure(Infrastructure {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if !SKIP_DIRS.contains(&name.as_str()) {
+                    stack.push((p, depth + 1));
                 }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
+            } else {
+                let n = e.file_name().to_string_lossy().into_owned();
+                let is_candidate = n.ends_with("_test.rs")
+                    || n.ends_with("_test.go")
+                    || n.ends_with(".bats")
+                    || (n.starts_with("test_") && n.ends_with(".py"))
+                    || n.ends_with("_test.py")
+                    || (n.ends_with(".sh")
+                        && (n.contains("test") || dir.ends_with("test") || dir.ends_with("tests")));
+                if !is_candidate {
+                    continue;
                 }
-                _ => return Err(bad()),
+                if let Ok(text) = std::fs::read_to_string(&p) {
+                    let runner = detect_runner(&p, &text);
+                    if runner == Runner::Unknown {
+                        continue;
+                    }
+                    out.push(TestFile {
+                        path: p.clone(),
+                        runner,
+                        test_count: count_tests(&text, runner),
+                        has_ci_config: false,
+                    });
+                }
             }
         }
-        Ok(store)
     }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out
 }
+
+/// Check for CI config presence in root.
+pub fn ci_configs(root: &Path) -> Vec<String> {
+    [
+        ".github/workflows",
+        ".gitlab-ci.yml",
+        ".circleci",
+        "Jenkinsfile",
+        ".travis.yml",
+        "azure-pipelines.yml",
+    ]
+    .iter()
+    .filter(|p| root.join(p).exists())
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Summary by runner.
+pub fn summary(files: &[TestFile]) -> BTreeMap<String, (usize, usize)> {
+    let mut out: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for f in files {
+        let e = out.entry(f.runner.label().to_string()).or_default();
+        e.0 += 1;
+        e.1 += f.test_count;
+    }
+    out
+}
+
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    fn sample_infrastructure(id: &str, name: &str) -> Infrastructure {
-        Infrastructure {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    fn mk_tree() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("sigmaos-ts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("src")).unwrap();
+        fs::create_dir_all(d.join("tests")).unwrap();
+        fs::write(
+            d.join("src/lib.rs"),
+            "#[cfg(test)]\nmod tests {\n#[test]\nfn a() {}\n#[test]\nfn b() {}\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            d.join("tests/integration_test.rs"),
+            "#[test]\nfn it1() {}\n",
+        )
+        .unwrap();
+        fs::write(
+            d.join("test_foo.py"),
+            "def test_x():\n    pass\ndef test_y():\n    pass\n",
+        )
+        .unwrap();
+        d
     }
 
     #[test]
-    fn test_create() {
-        let m = DistributionTestingInfrastructure::new("DistributionTestingInfrastructure");
-        assert_eq!(m.name, "DistributionTestingInfrastructure");
-        assert_eq!(m.infrastructure_count(), 0);
-        assert_eq!(m.event_count(), 0);
+    fn detect_runners() {
+        assert_eq!(detect_runner(Path::new("x_test.go"), ""), Runner::GoTest);
+        assert_eq!(
+            detect_runner(Path::new("tests/foo_test.rs"), ""),
+            Runner::Cargo
+        );
+        assert_eq!(detect_runner(Path::new("test_x.py"), ""), Runner::Pytest);
     }
 
     #[test]
-    fn test_add_infrastructure() {
-        let mut m = DistributionTestingInfrastructure::new("DistributionTestingInfrastructure");
-        m.add_infrastructure(sample_infrastructure("a1", "Alpha"))
-            .unwrap();
-        assert_eq!(m.infrastructure_count(), 1);
-        assert!(m.get_infrastructure("a1").is_some());
+    fn count_by_runner() {
+        assert_eq!(
+            count_tests("#[test]\nfn a() {}\n#[test]\nfn b() {}", Runner::Cargo),
+            2
+        );
+        assert_eq!(
+            count_tests("def test_a():\npass\ndef test_b():\npass", Runner::Pytest),
+            2
+        );
+        assert_eq!(
+            count_tests(
+                "func TestA(t *testing.T) {}\nfunc TestB(t *testing.T) {}",
+                Runner::GoTest
+            ),
+            2
+        );
     }
 
     #[test]
-    fn test_empty_name_rejected() {
-        let mut m = DistributionTestingInfrastructure::new("DistributionTestingInfrastructure");
-        assert!(m
-            .add_infrastructure(sample_infrastructure("x", "   "))
-            .is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = DistributionTestingInfrastructure::new("DistributionTestingInfrastructure");
-        m.add_infrastructure(sample_infrastructure("x", "One"))
-            .unwrap();
-        assert!(m
-            .add_infrastructure(sample_infrastructure("x", "Two"))
-            .is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = DistributionTestingInfrastructure::new("DistributionTestingInfrastructure");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
-        };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+    fn scan_finds_tests() {
+        let d = mk_tree();
+        let files = scan(&d, 4);
+        assert!(files.iter().any(|f| f.runner == Runner::Cargo));
+        assert!(files.iter().any(|f| f.runner == Runner::Pytest));
+        let total: usize = files.iter().map(|f| f.test_count).sum();
+        assert!(total >= 3);
+        let _ = fs::remove_dir_all(&d);
     }
 }
