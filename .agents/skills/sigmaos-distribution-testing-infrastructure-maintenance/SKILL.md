@@ -1,6 +1,6 @@
 ---
 name: sigmaos-distribution-testing-infrastructure-maintenance
-description: Maintain SigmaOS-distribution-testing-infrastructure (system): Distribution Testing Infrastructure
+description: "Maintain SigmaOS-distribution-testing-infrastructure (system): Distribution Testing Infrastructure"
 ---
 
 # SigmaOS-distribution-testing-infrastructure Maintenance & Parity Skill
