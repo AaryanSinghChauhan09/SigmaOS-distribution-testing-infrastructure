@@ -7,7 +7,7 @@ description = "Distribution Testing Infrastructure"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-distribution-testing-infrastructure"]
 depends_on = []
 
 [maturity]
