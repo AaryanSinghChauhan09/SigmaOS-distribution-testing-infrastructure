@@ -4,7 +4,7 @@ Distribution Testing Infrastructure
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-distribution-testing-infrastructure`
 - **Maturity:** Implemented
 - **Language:** rust
 
