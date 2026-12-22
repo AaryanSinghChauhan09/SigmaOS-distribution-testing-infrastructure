@@ -1,6 +1,6 @@
 # SigmaOS-distribution-testing-infrastructure
 
-- **Description:** Distribution Testing Infrastructure
+- **Description:** Test suite discovery.
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~312 non-empty LOC
 - **Tests:** `tests/` present

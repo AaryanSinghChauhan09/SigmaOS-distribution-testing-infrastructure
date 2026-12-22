@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** Distribution Testing Infrastructure
+- **Description:** Test suite discovery.
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-distribution-testing-infrastructure` · Version `0.1.0` · Kind `distribution` · Category `Distribution`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

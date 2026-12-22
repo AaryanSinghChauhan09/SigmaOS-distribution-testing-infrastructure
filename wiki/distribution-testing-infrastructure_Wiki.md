@@ -1,6 +1,6 @@
 # SigmaOS-distribution-testing-infrastructure Component Wiki
 
-Distribution Testing Infrastructure
+Test suite discovery.
 
 ## Component contract
 

@@ -1,10 +1,10 @@
 # SigmaOS-distribution-testing-infrastructure
 
-Distribution Testing Infrastructure
+Test suite discovery.
 
 ## Overview
 
-`SigmaOS-distribution-testing-infrastructure` — Distribution Testing Infrastructure. It follows the fleet-wide
+`SigmaOS-distribution-testing-infrastructure` — Test suite discovery.. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 

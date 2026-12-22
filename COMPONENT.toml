@@ -3,7 +3,7 @@ name = "SigmaOS-distribution-testing-infrastructure"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Distribution Testing Infrastructure"
+description = "Test suite discovery."
 upstream = []
 
 [contract]
